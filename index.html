@@ -48,6 +48,60 @@ html, body {
 #note.bad { color: #a3261b; white-space: pre-line; }
 #turn { display: none; z-index: 3; font-size: 6vw; padding: 0 10vw; }
 #turn .sub { font-size: 3.4vw; opacity: 0.8; }
+#ask {
+	position: fixed;
+	inset: 0;
+	display: none;
+	align-items: flex-start;
+	justify-content: center;
+	padding-top: 5vh;
+	background: rgba(51, 36, 31, 0.6);
+	z-index: 4;
+	touch-action: auto;
+}
+#ask form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	box-sizing: border-box;
+	max-width: min(92vw, 400px);
+	padding: 12px 16px;
+	border-radius: 20px;
+	border: 3px solid #e8cfae;
+	background: #fffaf0;
+	color: #4a332a;
+	font-family: "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+	font-size: 18px;
+}
+#ask label { width: 100%; }
+#ask input {
+	-webkit-user-select: text;
+	user-select: text;
+	-webkit-appearance: none;
+	appearance: none;
+	box-sizing: border-box;
+	width: 230px;
+	height: 48px;
+	padding: 0 14px;
+	border-radius: 14px;
+	border: 3px solid #f28b66;
+	background: #fff;
+	color: #4a332a;
+	font: inherit;
+	font-size: 20px;
+	outline: none;
+}
+#ask button {
+	height: 48px;
+	padding: 0 22px;
+	border: 0;
+	border-bottom: 5px solid #47855f;
+	border-radius: 16px;
+	background: #62b985;
+	color: #fff;
+	font: inherit;
+}
 @media (orientation: portrait) and (max-aspect-ratio: 9/10) { #turn { display: flex; } }
 </style>
 </head>
@@ -59,12 +113,17 @@ html, body {
 	<div id="bar"><div id="fill"></div></div>
 	<div id="note">Getting the boxes ready...</div>
 </div>
+<div id="ask"><form autocomplete="off">
+	<label for="askname"></label>
+	<input id="askname" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+	<button type="submit">Done</button>
+</form></div>
 <div id="turn"><div>Turn the screen sideways to play</div><div class="sub">Box by Box plays in landscape.</div></div>
 <noscript>Box by Box needs JavaScript.</noscript>
 <script src="index.js"></script>
 <script>
-const GODOT_CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 3888036, "index.wasm": 32012415, "models_1.pck": 20843460, "models_2.pck": 20914012, "models_3.pck": 13358888}, "focusCanvas": true, "gdextensionLibs": [], "serviceWorker": "index.service.worker.js", "totalBytes": 91016811};
-const MODEL_PACKS = ["models_1.pck", "models_2.pck", "models_3.pck"];
+const GODOT_CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6231516, "index.wasm": 32012415, "models_1.pck": 20830728, "models_2.pck": 20435580, "models_3.pck": 20640724, "models_4.pck": 7968624}, "focusCanvas": true, "gdextensionLibs": [], "serviceWorker": "index.service.worker.js", "totalBytes": 108119587};
+const MODEL_PACKS = ["models_1.pck", "models_2.pck", "models_3.pck", "models_4.pck"];
 
 (function () {
 	const loading = document.getElementById('loading');
@@ -85,14 +144,51 @@ const MODEL_PACKS = ["models_1.pck", "models_2.pck", "models_3.pck"];
 	});
 	let lastTouch = 0;
 	document.addEventListener('touchend', function (e) {
+		if (e.target.closest && e.target.closest('#ask')) { return; }
 		const now = Date.now();
 		if (now - lastTouch < 350) { e.preventDefault(); }
 		lastTouch = now;
 	}, { passive: false });
 
+	// Typing a name on a phone or tablet. A phone only opens its keyboard for a real text field
+	// that was tapped, so the game (scripts/ui.gd, _name_row) puts this one over itself.
+	const ask = document.getElementById('ask');
+	const field = document.getElementById('askname');
+	const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+	let answer = null;
+	let opened = 0;     // a tap is followed by a second, made-up one: that must not close the field
+	field.addEventListener('focus', function () { setTimeout(function () { field.select(); }, 0); });
+	function finish(value) {
+		if (!answer) { return; }
+		const tell = answer;
+		answer = null;
+		field.blur();
+		ask.style.display = 'none';
+		window.scrollTo(0, 0);
+		document.getElementById('canvas').focus();
+		tell(value);
+	}
+	window.boxNames = {
+		open: function (text, now, longest, tell) {
+			answer = tell;
+			ask.querySelector('label').textContent = text;
+			field.maxLength = longest;
+			field.value = now;
+			ask.style.display = 'flex';
+			// An iPhone or iPad opens its keyboard only when the field itself is tapped, and not
+			// for a field that already has the focus. So there it waits for the tap.
+			if (!apple) { setTimeout(function () { if (answer) { field.focus(); } }, 300); }
+			opened = Date.now();
+		},
+	};
+	ask.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); finish(field.value); });
+	ask.addEventListener('click', function (e) { if (e.target === ask && Date.now() - opened > 500) { finish(field.value); } });
+
 	// For the automated checks only: index.html?args=--test,--moves=2 passes those to the game.
 	const extra = new URLSearchParams(location.search).get('args');
-	const args = extra ? ['--'].concat(extra.split(',')) : [];
+	// A test copy at its own address keeps its own saved game (tools/build_web.py --test-copy).
+	const own = GODOT_CONFIG.args.concat(extra ? extra.split(',') : []);
+	const args = own.length ? ['--'].concat(own) : [];
 
 	const config = Object.assign({}, GODOT_CONFIG, {
 		args: ['--main-pack', 'index.pck'].concat(args),
@@ -124,6 +220,10 @@ const MODEL_PACKS = ["models_1.pck", "models_2.pck", "models_3.pck"];
 		return engine.start();
 	}).then(function () {
 		loading.remove();
+		// look for a newer version now, or the browser takes its time
+		if (navigator.serviceWorker) {
+			navigator.serviceWorker.getRegistration().then(function (r) { if (r) { return r.update(); } }).catch(function () {});
+		}
 	}).catch(fail);
 }());
 </script>
